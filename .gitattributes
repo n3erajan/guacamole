@@ -1,0 +1,5 @@
+# Normalize line endings for text files. Shell scripts must always use LF,
+# even on Windows checkouts, because they are executed inside Linux containers
+# and by Maven exec during the build.
+* text=auto
+*.sh text eol=lf
