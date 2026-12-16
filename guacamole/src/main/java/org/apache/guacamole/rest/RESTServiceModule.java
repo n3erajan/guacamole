@@ -26,12 +26,14 @@ import java.util.Collections;
 import org.apache.guacamole.rest.event.ListenerService;
 import org.apache.guacamole.rest.session.UserContextResourceFactory;
 import org.apache.guacamole.GuacamoleApplication;
+import org.apache.guacamole.idp.oidc.session.OIDCSessionResolver;
 import org.apache.guacamole.rest.activeconnection.ActiveConnectionModule;
 import org.apache.guacamole.rest.auth.AuthTokenGenerator;
 import org.apache.guacamole.rest.auth.AuthenticationService;
 import org.apache.guacamole.rest.auth.DecorationService;
 import org.apache.guacamole.rest.auth.SecureRandomAuthTokenGenerator;
 import org.apache.guacamole.rest.auth.TokenSessionMap;
+import org.apache.guacamole.rest.auth.WebappOIDCSessionResolver;
 import org.apache.guacamole.rest.connection.ConnectionModule;
 import org.apache.guacamole.rest.connectiongroup.ConnectionGroupModule;
 import org.apache.guacamole.rest.session.SessionResourceFactory;
@@ -77,6 +79,8 @@ public class RESTServiceModule extends ServletModule {
         bind(AuthenticationService.class);
         bind(AuthTokenGenerator.class).to(SecureRandomAuthTokenGenerator.class);
         bind(DecorationService.class);
+        bind(OIDCSessionResolver.class).to(WebappOIDCSessionResolver.class)
+                .in(Scopes.SINGLETON);
 
         // Root-level resources
         install(new FactoryModuleBuilder().build(SessionResourceFactory.class));

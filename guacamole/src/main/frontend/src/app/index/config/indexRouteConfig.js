@@ -72,6 +72,7 @@ angular.module('index').config(['$routeProvider', '$locationProvider',
         // Required services
         var $location       = $injector.get('$location');
         var $q              = $injector.get('$q');
+        var $window         = $injector.get('$window');
         var userPageService = $injector.get('userPageService');
 
         // Promise for routing attempt
@@ -80,6 +81,21 @@ angular.module('index').config(['$routeProvider', '$locationProvider',
         // Re-authenticate including any parameters in URL
         $injector.invoke(updateCurrentToken)
         .then(function tokenUpdateComplete() {
+
+            // Resume an OIDC authorization request interrupted by the login
+            // page, if present. Only same-origin paths beneath /oidc/authorize
+            // are accepted.
+            var authorize = $location.search().oidc_authorize;
+            if (typeof authorize === 'string'
+                    && authorize.charAt(0) === '/'
+                    && authorize.indexOf('\\') === -1
+                    && /\/oidc\/authorize$/.test(authorize.split('?')[0])) {
+                $window.location.replace($window.location.origin + authorize);
+                route.reject();
+                return;
+            }
+            else if (authorize !== undefined)
+                $location.search('oidc_authorize', null);
 
             // Redirect to home page
             userPageService.getHomePage()

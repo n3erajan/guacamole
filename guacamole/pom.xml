@@ -257,6 +257,13 @@
             <version>1.6.0</version>
         </dependency>
 
+        <!-- Guacamole OIDC Identity Provider -->
+        <dependency>
+            <groupId>org.apache.guacamole</groupId>
+            <artifactId>guacamole-idp-oidc</artifactId>
+            <version>1.6.0</version>
+        </dependency>
+
         <!-- Guacamole JavaScript API -->
         <dependency>
             <groupId>org.apache.guacamole</groupId>

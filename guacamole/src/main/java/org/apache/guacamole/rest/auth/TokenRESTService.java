@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.inject.Inject;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.DELETE;
 import javax.ws.rs.FormParam;
 import javax.ws.rs.POST;
@@ -36,6 +37,8 @@ import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
 import org.apache.guacamole.GuacamoleException;
 import org.apache.guacamole.GuacamoleResourceNotFoundException;
+import org.apache.guacamole.idp.oidc.auth.AuthCookie;
+import org.apache.guacamole.idp.oidc.conf.OIDCIdPConfiguration;
 import org.apache.guacamole.net.auth.AuthenticatedUser;
 import org.apache.guacamole.net.auth.Credentials;
 import org.apache.guacamole.net.auth.UserContext;
@@ -61,6 +64,14 @@ public class TokenRESTService {
      */
     @Inject
     private AuthenticationService authenticationService;
+
+    /**
+     * Configuration for the OIDC Identity Provider. Used to determine whether
+     * the auth cookie required by the IdP's authorization endpoint should be
+     * set at login and cleared at logout.
+     */
+    @Inject
+    private OIDCIdPConfiguration oidcConfiguration;
 
     /**
      * Returns the credentials associated with the given request, using the
@@ -149,6 +160,10 @@ public class TokenRESTService {
      *     map, even if those parameters are no longer accessible within the
      *     now-fully-consumed HTTP request.
      *
+     * @param response
+     *     The HttpServletResponse associated with the login attempt, used to
+     *     set the OIDC IdP auth cookie when the IdP is enabled.
+     *
      * @return
      *     An authentication response object containing the possible-new auth
      *     token, as well as other related data.
@@ -161,7 +176,8 @@ public class TokenRESTService {
             @FormParam("password") String password,
             @FormParam("token") String token,
             @Context HttpServletRequest consumedRequest,
-            MultivaluedMap<String, String> parameters)
+            MultivaluedMap<String, String> parameters,
+            @Context HttpServletResponse response)
             throws GuacamoleException {
 
         // Reconstitute the HTTP request with the map of parameters
@@ -172,6 +188,12 @@ public class TokenRESTService {
 
         // Create/update session producing possibly-new token
         token = authenticationService.authenticate(credentials, token);
+
+        // Mirror the opaque auth token into an HttpOnly, SameSite=Lax cookie
+        // so the OIDC authorization endpoint can reuse the browser's existing
+        // Guacamole session when redirected here from another site
+        if (oidcConfiguration.isEnabled())
+            AuthCookie.set(consumedRequest, response, token);
 
         // Pull corresponding session
         GuacamoleSession session = authenticationService.getGuacamoleSession(token);
@@ -197,21 +219,37 @@ public class TokenRESTService {
 
     /**
      * Invalidates a specific auth token, effectively logging out the associated
-     * user.
+     * user. If the OIDC Identity Provider is enabled, the auth cookie is
+     * cleared as well.
      * 
      * @param authToken
      *     The token being invalidated.
+     *
+     * @param request
+     *     The HTTP request associated with the logout attempt.
+     *
+     * @param response
+     *     The HTTP response on which to clear the auth cookie.
      *
      * @throws GuacamoleException
      *     If the specified token does not exist.
      */
     @DELETE
     @Path("/{token}")
-    public void invalidateToken(@PathParam("token") String authToken)
+    public void invalidateToken(@PathParam("token") String authToken,
+            @Context HttpServletRequest request,
+            @Context HttpServletResponse response)
             throws GuacamoleException {
 
         // Invalidate session, if it exists
-        if (!authenticationService.destroyGuacamoleSession(authToken))
+        boolean invalidated = authenticationService.destroyGuacamoleSession(authToken);
+
+        // Always clear the OIDC IdP auth cookie on logout, even if the token
+        // was already expired/invalid
+        if (oidcConfiguration.isEnabled())
+            AuthCookie.clear(request, response);
+
+        if (!invalidated)
             throw new GuacamoleResourceNotFoundException("No such token.");
 
     }

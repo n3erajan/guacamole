@@ -78,6 +78,9 @@
         <!-- Guacamole webapp extension API -->
         <module>guacamole-ext</module>
 
+        <!-- OpenID Connect Identity Provider for the webapp -->
+        <module>guacamole-idp-oidc</module>
+
         <!-- Guacamole JavaScript API -->
         <module>guacamole-common-js</module>
 

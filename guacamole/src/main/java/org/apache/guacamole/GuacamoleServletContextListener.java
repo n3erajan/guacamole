@@ -33,6 +33,7 @@ import javax.servlet.ServletContextEvent;
 import org.apache.guacamole.environment.Environment;
 import org.apache.guacamole.environment.LocalEnvironment;
 import org.apache.guacamole.extension.ExtensionModule;
+import org.apache.guacamole.idp.oidc.OIDCIdPModule;
 import org.apache.guacamole.log.LogModule;
 import org.apache.guacamole.net.auth.AuthenticationProvider;
 import org.apache.guacamole.net.event.ApplicationShutdownEvent;
@@ -256,7 +257,8 @@ public class GuacamoleServletContextListener extends GuiceServletContextListener
                     .createChildInjector(
                         new ExtensionModule(environment),
                         new RESTServiceModule(sessionMap),
-                        new TunnelModule()
+                        new TunnelModule(),
+                        new OIDCIdPModule()
                     );
 
             return injector;

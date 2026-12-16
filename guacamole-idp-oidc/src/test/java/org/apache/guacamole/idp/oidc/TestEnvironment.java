@@ -1,0 +1,106 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+package org.apache.guacamole.idp.oidc;
+
+import java.io.File;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.apache.guacamole.GuacamoleException;
+import org.apache.guacamole.environment.Environment;
+import org.apache.guacamole.net.auth.GuacamoleProxyConfiguration;
+import org.apache.guacamole.properties.GuacamoleProperty;
+import org.apache.guacamole.protocols.ProtocolInfo;
+
+/**
+ * Minimal in-memory Environment implementation used by unit tests.
+ */
+public class TestEnvironment implements Environment {
+
+    /**
+     * Map of property names to raw property values.
+     */
+    private final Map<String, String> properties = new LinkedHashMap<>();
+
+    /**
+     * Sets the given property to the given raw value.
+     *
+     * @param name
+     *     The name of the property.
+     *
+     * @param value
+     *     The raw value of the property.
+     *
+     * @return
+     *     This environment, to allow chaining.
+     */
+    public TestEnvironment set(String name, String value) {
+        properties.put(name, value);
+        return this;
+    }
+
+    @Override
+    public File getGuacamoleHome() {
+        return new File(".");
+    }
+
+    @Override
+    public Map<String, ProtocolInfo> getProtocols() {
+        return Collections.emptyMap();
+    }
+
+    @Override
+    public ProtocolInfo getProtocol(String name) {
+        return null;
+    }
+
+    @Override
+    public <Type> Type getProperty(GuacamoleProperty<Type> property)
+            throws GuacamoleException {
+        String value = properties.get(property.getName());
+        if (value == null)
+            return null;
+        return property.parseValue(value);
+    }
+
+    @Override
+    public <Type> Type getProperty(GuacamoleProperty<Type> property,
+            Type defaultValue) throws GuacamoleException {
+        Type value = getProperty(property);
+        return value != null ? value : defaultValue;
+    }
+
+    @Override
+    public <Type> Type getRequiredProperty(GuacamoleProperty<Type> property)
+            throws GuacamoleException {
+        Type value = getProperty(property);
+        if (value == null)
+            throw new GuacamoleException("Missing required property: "
+                    + property.getName());
+        return value;
+    }
+
+    @Override
+    public GuacamoleProxyConfiguration getDefaultGuacamoleProxyConfiguration()
+            throws GuacamoleException {
+        throw new GuacamoleException("Not implemented by TestEnvironment.");
+    }
+
+}

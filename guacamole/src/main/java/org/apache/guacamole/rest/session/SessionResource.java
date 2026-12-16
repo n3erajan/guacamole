@@ -22,16 +22,21 @@ package org.apache.guacamole.rest.session;
 import com.google.inject.assistedinject.Assisted;
 import com.google.inject.assistedinject.AssistedInject;
 import javax.inject.Inject;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.Consumes;
 import javax.ws.rs.DELETE;
 import javax.ws.rs.HEAD;
 import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
+import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import org.apache.guacamole.GuacamoleException;
 import org.apache.guacamole.GuacamoleResourceNotFoundException;
 import org.apache.guacamole.GuacamoleSession;
+import org.apache.guacamole.idp.oidc.auth.AuthCookie;
+import org.apache.guacamole.idp.oidc.conf.OIDCIdPConfiguration;
 import org.apache.guacamole.net.auth.UserContext;
 import org.apache.guacamole.rest.auth.AuthenticationService;
 import org.apache.guacamole.rest.tunnel.TunnelCollectionResource;
@@ -61,6 +66,13 @@ public class SessionResource {
      */
     @Inject
     private AuthenticationService authenticationService;
+
+    /**
+     * Configuration for the OIDC Identity Provider, used to determine whether
+     * the auth cookie should be cleared upon logout.
+     */
+    @Inject
+    private OIDCIdPConfiguration oidcConfiguration;
 
     /**
      * Factory for creating UserContextResources which expose a given
@@ -170,14 +182,26 @@ public class SessionResource {
 
     /**
      * Invalidates the GuacamoleSession exposed by this SessionResource,
-     * including the associated authentication token.
+     * including the associated authentication token. If the OIDC Identity
+     * Provider is enabled, the auth cookie is cleared as well.
+     *
+     * @param request
+     *     The HTTP request associated with the logout request.
+     *
+     * @param response
+     *     The HTTP response on which to clear the auth cookie.
      *
      * @throws GuacamoleException
      *     If the authentication token originally provided when this
      *     SessionResource was created no longer exists.
      */
     @DELETE
-    public void invalidate() throws GuacamoleException {
+    public void invalidate(@Context HttpServletRequest request,
+            @Context HttpServletResponse response) throws GuacamoleException {
+
+        // Clear the OIDC IdP auth cookie upon logout
+        if (oidcConfiguration.isEnabled())
+            AuthCookie.clear(request, response);
 
         // Invalidate session, if it exists
         if (!authenticationService.destroyGuacamoleSession(token))
