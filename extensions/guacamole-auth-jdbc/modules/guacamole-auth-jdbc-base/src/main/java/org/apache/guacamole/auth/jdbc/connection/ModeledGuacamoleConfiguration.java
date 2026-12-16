@@ -101,7 +101,9 @@ public class ModeledGuacamoleConfiguration extends GuacamoleConfiguration {
 
             // Retrieve all visible parameters
             Map<String, String> visibleParameters =
-                    connectionService.retrieveParameters(currentUser, connectionModel.getIdentifier());
+                    connectionService.retrieveParameters(currentUser,
+                            connectionModel.getIdentifier(),
+                            connectionModel.getProtocol());
 
             // Use retrieved parameters to back future operations
             super.setParameters(visibleParameters);

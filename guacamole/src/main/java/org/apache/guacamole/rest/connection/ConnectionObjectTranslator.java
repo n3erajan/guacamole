@@ -23,6 +23,7 @@ import org.apache.guacamole.GuacamoleException;
 import org.apache.guacamole.net.auth.Connection;
 import org.apache.guacamole.net.auth.UserContext;
 import org.apache.guacamole.protocol.GuacamoleConfiguration;
+import org.apache.guacamole.protocol.WebProtocol;
 import org.apache.guacamole.rest.directory.DirectoryObjectTranslator;
 
 /**
@@ -39,13 +40,22 @@ public class ConnectionObjectTranslator
     }
 
     @Override
-    public Connection toInternalObject(APIConnection object) {
+    public Connection toInternalObject(APIConnection object)
+            throws GuacamoleException {
+
+        // Validate protocol-specific parameters before creating the connection
+        WebProtocol.validate(object.getProtocol(), object.getParameters());
+
         return new APIConnectionWrapper(object);
+
     }
 
     @Override
     public void applyExternalChanges(Connection existingObject,
-            APIConnection object) {
+            APIConnection object) throws GuacamoleException {
+
+        // Validate protocol-specific parameters before applying the changes
+        WebProtocol.validate(object.getProtocol(), object.getParameters());
 
         // Build updated configuration
         GuacamoleConfiguration config = new GuacamoleConfiguration();

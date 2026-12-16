@@ -28,6 +28,7 @@ import javax.ws.rs.GET;
 import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
 import javax.ws.rs.core.MediaType;
+import org.apache.guacamole.GuacamoleClientException;
 import org.apache.guacamole.GuacamoleException;
 import org.apache.guacamole.GuacamoleSecurityException;
 import org.apache.guacamole.GuacamoleUnsupportedException;
@@ -45,6 +46,7 @@ import org.apache.guacamole.net.auth.permission.SystemPermission;
 import org.apache.guacamole.net.auth.permission.SystemPermissionSet;
 import org.apache.guacamole.net.auth.simple.SimpleActivityRecordSet;
 import org.apache.guacamole.protocol.GuacamoleConfiguration;
+import org.apache.guacamole.protocol.WebProtocol;
 import org.apache.guacamole.rest.directory.DirectoryObjectResource;
 import org.apache.guacamole.rest.directory.DirectoryObjectTranslator;
 import org.apache.guacamole.rest.directory.DirectoryResource;
@@ -138,6 +140,61 @@ public class ConnectionResource extends DirectoryObjectResource<Connection, APIC
 
         // Return parameter map
         return config.getParameters();
+
+    }
+
+    /**
+     * Retrieves the launch details of a single web connection, describing the
+     * URL to which the user's browser should be directed and how that URL
+     * should be opened. Only users with READ permission for the connection may
+     * retrieve its launch details, and only web connections may be launched in
+     * this manner.
+     *
+     * @return
+     *     The launch details of the web connection.
+     *
+     * @throws GuacamoleException
+     *     If an error occurs while retrieving the connection launch details,
+     *     if the connection is not a web connection, or if permission to read
+     *     the connection is denied.
+     */
+    @GET
+    @Path("launch")
+    public APIConnectionLaunch getConnectionLaunch()
+            throws GuacamoleException {
+
+        Connection connection = getInternalObject();
+
+        // Pull effective permissions
+        Permissions effective = getUserContext().self().getEffectivePermissions();
+
+        // Retrieve permission sets
+        SystemPermissionSet systemPermissions = effective.getSystemPermissions();
+        ObjectPermissionSet connectionPermissions = effective.getConnectionPermissions();
+
+        // Deny access if administrative or read permission is missing
+        String identifier = connection.getIdentifier();
+        if (!systemPermissions.hasPermission(SystemPermission.Type.ADMINISTER)
+         && !connectionPermissions.hasPermission(ObjectPermission.Type.READ, identifier))
+            throw new GuacamoleSecurityException("Permission to launch connection denied.");
+
+        // Retrieve connection configuration
+        GuacamoleConfiguration config = connection.getConfiguration();
+
+        // Only web connections may be launched directly by the browser
+        if (!WebProtocol.NAME.equals(config.getProtocol()))
+            throw new GuacamoleClientException("Connection is not a web connection.");
+
+        // Ensure the stored launch details are still valid
+        Map<String, String> parameters = config.getParameters();
+        WebProtocol.validate(WebProtocol.NAME, parameters);
+
+        // Return usable launch details
+        return new APIConnectionLaunch(
+                WebProtocol.NAME,
+                parameters.get(WebProtocol.URL_PARAMETER),
+                WebProtocol.getOpenMode(parameters)
+        );
 
     }
 

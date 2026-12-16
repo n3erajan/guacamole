@@ -50,6 +50,8 @@ import org.apache.guacamole.net.auth.permission.ObjectPermissionSet;
 import org.apache.guacamole.net.auth.permission.SystemPermission;
 import org.apache.guacamole.net.auth.permission.SystemPermissionSet;
 import org.apache.guacamole.protocol.GuacamoleClientInformation;
+import org.apache.guacamole.protocol.GuacamoleConfiguration;
+import org.apache.guacamole.protocol.WebProtocol;
 
 /**
  * Service which provides convenience methods for creating, retrieving, and
@@ -169,15 +171,22 @@ public class ConnectionService extends ModeledChildDirectoryObjectService<Modele
     }
 
     /**
-     * Validates that all connection parameter values are within the expected size limit.
+     * Validates the given connection configuration, ensuring that parameter
+     * values are within the expected size limit and that any protocol-specific
+     * parameter constraints are met.
      *
-     * @param parameters
-     *     The map of connection parameter name/value pairs to validate.
+     * @param configuration
+     *     The connection configuration to validate.
      *
      * @throws GuacamoleClientException
-     *     If any of the parameter values exceed the defined limit.
+     *     If any parameter value exceeds the defined limit, or if the
+     *     configuration violates protocol-specific parameter constraints.
      */
-    private void validateParameters(Map<String, String> parameters) throws GuacamoleClientException {
+    private void validateParameters(GuacamoleConfiguration configuration)
+            throws GuacamoleClientException {
+
+        Map<String, String> parameters = configuration.getParameters();
+
         // Iterate through each parameter to validate its size
         for (Map.Entry<String, String> parameter : parameters.entrySet()) {
             String value = parameter.getValue();
@@ -202,6 +211,10 @@ public class ConnectionService extends ModeledChildDirectoryObjectService<Modele
                 );
             }
         }
+
+        // Validate any protocol-specific parameter constraints
+        WebProtocol.validate(configuration.getProtocol(), parameters);
+
     }
 
     @Override
@@ -210,7 +223,7 @@ public class ConnectionService extends ModeledChildDirectoryObjectService<Modele
             throws GuacamoleException {
 
         // Validate parameters before saving
-        validateParameters(object.getConfiguration().getParameters());
+        validateParameters(object.getConfiguration());
 
         super.beforeCreate(user, object, model);
         
@@ -231,7 +244,7 @@ public class ConnectionService extends ModeledChildDirectoryObjectService<Modele
             throws GuacamoleException {
 
         // Validate parameters before saving
-        validateParameters(object.getConfiguration().getParameters());
+        validateParameters(object.getConfiguration());
 
         super.beforeUpdate(user, object, model);
 
@@ -385,10 +398,39 @@ public class ConnectionService extends ModeledChildDirectoryObjectService<Modele
      */
     public Map<String, String> retrieveParameters(ModeledAuthenticatedUser user,
             String identifier) {
+        return retrieveParameters(user, identifier, null);
+    }
+
+    /**
+     * Retrieves all parameters visible to the given user and associated with
+     * the connection having the given identifier and protocol. If the given
+     * user has no access to such parameters, or no such connection exists,
+     * the returned map will be empty. Users with UPDATE permission may read
+     * all parameters. Users with READ permission may additionally read the
+     * non-sensitive launch parameters of web connections, as those parameters
+     * are required to launch the connection in the user's browser.
+     *
+     * @param user
+     *     The user retrieving connection parameters.
+     *
+     * @param identifier
+     *     The identifier of the connection whose parameters are being
+     *     retrieved.
+     *
+     * @param protocol
+     *     The protocol of the connection whose parameters are being retrieved,
+     *     or null if unknown.
+     *
+     * @return
+     *     A new map of all parameter name/value pairs that the given user has
+     *     access to.
+     */
+    public Map<String, String> retrieveParameters(ModeledAuthenticatedUser user,
+            String identifier, String protocol) {
 
         Map<String, String> parameterMap = new HashMap<>();
 
-        // Determine whether we have permission to read parameters
+        // Determine whether we have permission to read all parameters
         boolean canRetrieveParameters;
         try {
             canRetrieveParameters = hasObjectPermission(user, identifier,
@@ -403,6 +445,26 @@ public class ConnectionService extends ModeledChildDirectoryObjectService<Modele
         // Populate parameter map if we have permission to do so
         if (canRetrieveParameters) {
             for (ConnectionParameterModel parameter : parameterMapper.select(identifier))
+                parameterMap.put(parameter.getName(), parameter.getValue());
+            return parameterMap;
+        }
+
+        // Non-sensitive launch parameters of web connections are readable by
+        // any user with READ permission, as they are required to launch the
+        // connection in the user's browser.
+        if (!WebProtocol.NAME.equals(protocol))
+            return parameterMap;
+
+        try {
+            if (!hasObjectPermission(user, identifier, ObjectPermission.Type.READ))
+                return parameterMap;
+        }
+        catch (GuacamoleException e) {
+            return parameterMap;
+        }
+
+        for (ConnectionParameterModel parameter : parameterMapper.select(identifier)) {
+            if (WebProtocol.isLaunchParameter(parameter.getName()))
                 parameterMap.put(parameter.getName(), parameter.getValue());
         }
 
@@ -539,8 +601,16 @@ public class ConnectionService extends ModeledChildDirectoryObjectService<Modele
             Map<String, String> tokens) throws GuacamoleException {
 
         // Connect only if READ permission is granted
-        if (hasObjectPermission(user, connection.getIdentifier(), ObjectPermission.Type.READ))
+        if (hasObjectPermission(user, connection.getIdentifier(), ObjectPermission.Type.READ)) {
+
+            // Web connections are launched directly by the user's browser and
+            // cannot be established through guacd
+            if (WebProtocol.NAME.equals(connection.getConfiguration().getProtocol()))
+                throw new GuacamoleClientException("Web connections cannot be connected through guacd.");
+
             return tunnelService.getGuacamoleTunnel(user, connection, info, tokens);
+
+        }
 
         // The user does not have permission to connect
         throw new GuacamoleSecurityException("Permission denied.");

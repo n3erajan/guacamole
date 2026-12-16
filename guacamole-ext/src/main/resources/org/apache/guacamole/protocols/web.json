@@ -1,0 +1,23 @@
+{
+    "name"  : "web",
+
+    "connectionForms" : [
+
+        {
+            "name"  : "web",
+            "fields" : [
+                {
+                    "name" : "url",
+                    "type" : "TEXT"
+                },
+                {
+                    "name"    : "open_mode",
+                    "type"    : "ENUM",
+                    "options" : [ "", "same-tab", "new-tab" ]
+                }
+            ]
+        }
+
+    ],
+    "sharingProfileForms" : []
+}

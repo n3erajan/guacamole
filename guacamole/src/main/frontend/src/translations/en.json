@@ -1010,6 +1010,21 @@
 
     },
 
+    "PROTOCOL_WEB" : {
+
+        "FIELD_HEADER_OPEN_MODE" : "Open in:",
+        "FIELD_HEADER_URL"       : "URL:",
+
+        "FIELD_OPTION_OPEN_MODE_EMPTY"    : "Same tab (default)",
+        "FIELD_OPTION_OPEN_MODE_NEW_TAB"  : "New tab",
+        "FIELD_OPTION_OPEN_MODE_SAME_TAB" : "Same tab",
+
+        "NAME" : "Web",
+
+        "SECTION_HEADER_WEB" : "Website"
+
+    },
+
     "SETTINGS" : {
 
         "SECTION_HEADER_SETTINGS" : "Settings"

@@ -39,6 +39,8 @@ angular.module('client').factory('ManagedClient', ['$rootScope', '$injector',
 
     // Required services
     const $document               = $injector.get('$document');
+    const $location               = $injector.get('$location');
+    const $log                    = $injector.get('$log');
     const $q                      = $injector.get('$q');
     const $window                 = $injector.get('$window');
     const activeConnectionService = $injector.get('activeConnectionService');
@@ -669,6 +671,7 @@ angular.module('client').factory('ManagedClient', ['$rootScope', '$injector',
             connectionService.getConnection(clientIdentifier.dataSource, clientIdentifier.id)
             .then(function connectionRetrieved(connection) {
                 managedClient.name = managedClient.title = connection.name;
+                managedClient.protocol = connection.protocol;
             }, requestService.WARN);
         }
         
@@ -703,6 +706,45 @@ angular.module('client').factory('ManagedClient', ['$rootScope', '$injector',
     };
 
     /**
+     * Launches the given web connection by directing the user's browser to
+     * the connection's configured URL, either within the current tab or in a
+     * new tab, as dictated by the connection's "open_mode" parameter. No
+     * Guacamole tunnel is created, and guacd is not involved.
+     *
+     * @param {ClientIdentifier} identifier
+     *     The identifier representing the web connection to launch.
+     */
+    const launchWebConnection = function launchWebConnection(identifier) {
+
+        connectionService.getConnectionLaunch(identifier.dataSource, identifier.id)
+        .then(function connectionLaunchRetrieved(launch) {
+
+            const url = launch ? launch.url : null;
+
+            // Refuse to open anything other than HTTP(S) URLs. The server
+            // enforces this when connections are saved and when launch
+            // details are retrieved; this provides a further client-side
+            // safeguard against unexpected data.
+            if (!url || !/^https?:\/\//i.test(url)) {
+                $log.error('Web connection has unsupported URL: ' + url);
+                return;
+            }
+
+            // Open the URL in a new tab if requested, leaving the Guacamole
+            // tab at the home page rather than a blank client view; otherwise
+            // navigate the current tab to the URL
+            if (launch.openMode === 'new-tab') {
+                $window.open(url, '_blank', 'noopener,noreferrer');
+                $location.path('/');
+            }
+            else
+                $window.location.assign(url);
+
+        }, requestService.DIE);
+
+    };
+
+    /**
      * Connects the given ManagedClient instance to its associated connection
      * or connection group. If the ManagedClient has already been connected,
      * including if connected but subsequently disconnected, this function has
@@ -728,11 +770,38 @@ angular.module('client').factory('ManagedClient', ['$rootScope', '$injector',
         // Parse connection details from ID
         const clientIdentifier = ClientIdentifier.fromString(managedClient.id);
 
-        // Connect the Guacamole client
-        getConnectString(clientIdentifier, width, height)
-        .then(function connectClient(connectString) {
-            managedClient.client.connect(connectString);
-        });
+        /**
+         * Establishes a Guacamole tunnel for the connection and connects the
+         * underlying Guacamole client.
+         */
+        const connectClient = function connectClient() {
+
+            // Connect the Guacamole client
+            getConnectString(clientIdentifier, width, height)
+            .then(function connectClientWithConnectString(connectString) {
+                managedClient.client.connect(connectString);
+            });
+
+        };
+
+        // Web connections are launched directly in the browser rather than
+        // through guacd, so their protocol must be known before connecting
+        if (clientIdentifier.type === ClientIdentifier.Types.CONNECTION) {
+            connectionService.getConnection(clientIdentifier.dataSource, clientIdentifier.id)
+            .then(function connectionRetrieved(connection) {
+                if (connection.protocol === 'web')
+                    launchWebConnection(clientIdentifier);
+                else
+                    connectClient();
+            }, function connectionRetrievalFailed(error) {
+                requestService.WARN(error);
+                connectClient();
+            });
+            return;
+        }
+
+        // All other connections are established through guacd
+        connectClient();
 
     };
 

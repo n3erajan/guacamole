@@ -64,6 +64,7 @@ public class LocalEnvironment implements Environment {
         "ssh",
         "telnet",
         "vnc",
+        "web",
     };
 
     /**

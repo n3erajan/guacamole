@@ -101,6 +101,32 @@ angular.module('rest').factory('connectionService', ['$injector',
     };
 
     /**
+     * Makes a request to the REST API to get the launch details of a single
+     * web connection, returning a promise that provides the URL to open and
+     * the mode in which it should be opened. This endpoint is only valid for
+     * connections using the "web" protocol.
+     * 
+     * @param {String} dataSource
+     *     The identifier of the data source containing the connection.
+     *
+     * @param {String} id
+     *     The identifier of the connection.
+     *
+     * @returns {Promise.<Object>}
+     *     A promise which will resolve with an object having "protocol",
+     *     "url", and "openMode" properties upon success.
+     */
+    service.getConnectionLaunch = function getConnectionLaunch(dataSource, id) {
+
+        // Retrieve connection launch details
+        return authenticationService.request({
+            method  : 'GET',
+            url     : 'api/session/data/' + encodeURIComponent(dataSource) + '/connections/' + encodeURIComponent(id) + '/launch'
+        });
+
+    };
+
+    /**
      * Makes a request to the REST API to save a connection, returning a
      * promise that can be used for processing the results of the call. If the
      * connection is new, and thus does not yet have an associated identifier,

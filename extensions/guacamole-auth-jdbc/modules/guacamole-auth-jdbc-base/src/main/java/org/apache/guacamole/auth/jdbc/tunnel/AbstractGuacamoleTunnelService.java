@@ -67,6 +67,7 @@ import org.apache.guacamole.auth.jdbc.sharingprofile.SharingProfileParameterMode
 import org.apache.guacamole.auth.jdbc.user.RemoteAuthenticatedUser;
 import org.apache.guacamole.net.auth.GuacamoleProxyConfiguration;
 import org.apache.guacamole.protocol.FailoverGuacamoleSocket;
+import org.apache.guacamole.protocol.WebProtocol;
 import org.apache.guacamole.properties.CaseSensitivity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -608,8 +609,9 @@ public abstract class AbstractGuacamoleTunnelService implements GuacamoleTunnelS
 
     /**
      * Returns a list of all balanced connections within a given connection
-     * group. If the connection group is not balancing, or it contains no
-     * connections, an empty list is returned.
+     * group, excluding connections which cannot be established through guacd
+     * (such as web connections). If the connection group is not balancing, or
+     * it contains no such connections, an empty list is returned.
      *
      * @param user
      *     The user on whose behalf the balanced connections within the given
@@ -644,9 +646,16 @@ public abstract class AbstractGuacamoleTunnelService implements GuacamoleTunnelS
 
         // Convert each retrieved model to a modeled connection
         for (ConnectionModel model : models) {
+
+            // Web connections are launched directly by the user's browser and
+            // cannot be established through guacd
+            if (WebProtocol.NAME.equals(model.getProtocol()))
+                continue;
+
             ModeledConnection connection = connectionProvider.get();
             connection.init(user, model);
             connections.add(connection);
+
         }
 
         return connections;
