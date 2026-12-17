@@ -3,6 +3,23 @@
 Date: 2026-12-17. Target host: `ssovm` (`192.168.8.6`), Guacamole stack in
 `/opt/guacamole`, Synology DSM at `https://192.168.10.12:5001`.
 
+## Final architecture
+
+- Guacamole is served at the domain root: **https://sso.insighttechintl.com/**
+  (`WEBAPP_CONTEXT=ROOT`), with nginx terminating TLS on 80/443 directly.
+- Guacamole uses its own PostgreSQL user database for login (JDBC extension
+  only; the OpenID/Keycloak login extension was removed from the compose env).
+- Guacamole is the OIDC Identity Provider for DSM:
+  - Issuer: `https://sso.insighttechintl.com`
+  - Discovery:
+    `https://sso.insighttechintl.com/oidc/.well-known/openid-configuration`
+- Keycloak is **stopped and disabled** (installed files, service unit,
+  `/etc/keycloak.env`, host PostgreSQL and keycloak database preserved; service
+  can be re-enabled later with `systemctl enable --now keycloak` if needed).
+- JumpServer was **fully uninstalled** (containers, networks, images, installer
+  and data directories removed; config/DB backups retained under
+  `/opt/guacamole/backups/`).
+
 ## Result
 
 - Existing Guacamole PostgreSQL database preserved (bind mount
@@ -15,8 +32,6 @@ Date: 2026-12-17. Target host: `ssovm` (`192.168.8.6`), Guacamole stack in
   - patched `guacamole-1.6.0.war` (OIDC IdP + web protocol launch)
   - patched `guacamole-auth-jdbc-postgresql.jar` (READ-only launch
     parameters, web validation, tunnel rejection)
-- Guacamole OIDC IdP enabled at issuer
-  `https://sso.insighttechintl.com/guacamole`.
 - New Guacamole connection created in DB: `Synology DSM`
   (connection id `6`, protocol `web`, `url=https://192.168.10.12:5001`,
   `open_mode=same-tab`), full access for `guacadmin` and READ for existing
@@ -27,7 +42,7 @@ Date: 2026-12-17. Target host: `ssovm` (`192.168.8.6`), Guacamole stack in
 | DSM SSO Client field | Value |
 | --- | --- |
 | Protocol/profile | OIDC |
-| Well-known URL | `https://sso.insighttechintl.com/guacamole/oidc/.well-known/openid-configuration` |
+| Well-known URL | `https://sso.insighttechintl.com/oidc/.well-known/openid-configuration` |
 | Application ID / Client ID | `dsm` |
 | Application secret | Stored only on `ssovm` at `/opt/guacamole/oidc-dsm-client-secret.txt` and in `/opt/guacamole/docker-compose.yml` |
 | Redirect URI | `https://192.168.10.12:5001` (both with and without trailing slash are registered) |
@@ -40,60 +55,46 @@ Notes:
 - ID tokens are signed RS256 using RSA key `/opt/guacamole/oidc-idp-signing.pem`
   (`kid: dsm-2026-12`; mounted into the Guacamole container at
   `/oidc-idp-signing.pem`).
-- DSM local usernames must match the Guacamole/Keycloak username emitted as
+- DSM local usernames must match the Guacamole username emitted as
   `preferred_username`. DSM does not auto-provision users.
 - Supported: authorization code flow, PKCE S256 optional, `client_secret_basic`
   and `client_secret_post`.
 
 ## Verification performed
 
-Using a temporary Guacamole user (removed after testing):
-- OIDC discovery, JWKS, authorize redirect, token exchange, userinfo all
-  succeeded.
-- Authorization endpoint reused the `GUACAMOLE_AUTH_TOKEN` HttpOnly cookie and
-  returned `https://192.168.10.12:5001/?code=...&state=...`.
+Using a temporary Guacamole user (removed after testing) against the root
+deployment:
+- `POST https://sso.insighttechintl.com/api/tokens` returned a token and set
+  `GUACAMOLE_AUTH_TOKEN` with `Path=/; HttpOnly; SameSite=Lax; Secure`.
+- OIDC discovery/JWKS/authorize/token/userinfo all succeeded; issuer =
+  `https://sso.insighttechintl.com`, redirect =
+  `https://192.168.10.12:5001/?code=...&state=...`.
 - ID token claims verified (`iss`, `aud=dsm`, `preferred_username`, `nonce`);
-  authorization code single-use replay rejected (`invalid_grant`); invalid
-  redirect URI rejected with HTTP 400 without redirect.
+  authorization code replay rejected (`invalid_grant`); invalid redirect URI
+  rejected with HTTP 400 without redirect.
 - `GET .../connections/6/launch` returned launch details for a READ-only user
-  while `GET .../connections/6/parameters` remained forbidden (HTTP 403).
-
-## Host changes required to restore/public endpoints
-
-While installing JumpServer on the same host, it had taken ports 80/443 and
-displaced host PostgreSQL/Keycloak. To keep both JumpServer and
-`sso.insighttechintl.com/guacamole/` working:
-
-1. JumpServer web ports moved to loopback: `127.0.0.1:9444->443` and
-   `127.0.0.1:9080->80`
-   (`/opt/jumpserver-installer-v5.2.1/compose/web.{https,http}.yml`).
-2. JumpServer PostgreSQL host port moved to `127.0.0.1:5433`
-   (`POSTGRESQL_EXPOSE_PORT=5433` in `/opt/jumpserver/config/config.txt`);
-   JumpServer internal networking unchanged.
-3. Host PostgreSQL 16 service restarted on `127.0.0.1:5432` so Keycloak
-   reconnects to its existing `keycloak` database.
-4. Host nginx restarted with SNI stream multiplexer on `:443`:
-   - `sso.insighttechintl.com` → `127.0.0.1:9443` (host nginx TLS with
-     Let's Encrypt certificate; routes `/guacamole/` → Guacamole,
-     `/realms/`, `/resources/`, `/admin/` → Keycloak, `/` → JumpServer HTTPS
-     on `127.0.0.1:9444`).
-   - default → `127.0.0.1:9444` (JumpServer; preserves IP/no-SNI access).
-   - Port 80 redirects HTTP to HTTPS (`/.` default 307, sso host 301).
+  while `GET .../connections/6/parameters` remained HTTP 403.
+- Public endpoints: `/` 200 (Guacamole UI), `/oidc/.well-known/...` 200,
+  old `/guacamole/` 404, HTTP → HTTPS 301.
 
 ## Backups on `ssovm` (`/opt/guacamole/backups/`)
 
 - `guacamole_db_20261217.dump` / `.sql` — pre-deployment Guacamole DB dump
 - `postgres-data_20261217.tar.gz` — stopped Guacamole PGDATA snapshot
-- `docker-compose.yml.orig` / `docker-compose.yml.before-phase3`
-- `etc-nginx_20261217.tar.gz`
+- `docker-compose.yml.orig`, `docker-compose.yml.before-phase3`,
+  `docker-compose.yml.before-root`
+- `etc-nginx_20261217.tar.gz`, `etc-nginx_before-root_20261217.tar.gz`
 - `jumpserver_pg_20261217.sql`, `jumpserver-config.txt.bak-phase3`
-- JumpServer compose backups: `web.https.yml.bak-phase3`,
-  `web.http.yml.bak-phase3`, `web.yml.bak-phase3`
+  (JumpServer was uninstalled afterwards)
+- Keycloak files and its database were preserved and only the service was
+  stopped/disabled.
 
 ## Next steps (DSM side, user-owned)
 
 1. On DSM enable SSO Client → OIDC with the values above and enable SSO by
    default.
-2. Ensure DSM local user names match Guacamole/Keycloak usernames.
-3. Log into Guacamole → click **Synology DSM**; DSM should authenticate via
-   the Guacamole IdP without a DSM password prompt.
+2. Ensure DSM local user names match Guacamole usernames
+   (`guacadmin`, `bhusal`, `saskar`, `sanskar`; case-insensitive).
+3. Log into Guacamole at `https://sso.insighttechintl.com/` → click
+   **Synology DSM**; DSM should authenticate via the Guacamole IdP without a
+   DSM password prompt.
